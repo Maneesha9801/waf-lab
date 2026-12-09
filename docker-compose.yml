@@ -1,0 +1,36 @@
+# Two containers:
+#   app  - the flawed Tiny Shop site (Flask)
+#   waf  - nginx + ModSecurity v3 + OWASP Core Rule Set, in front of the app
+#
+# Every port is bound to 127.0.0.1, so nothing is reachable from your network.
+#   http://127.0.0.1:8081  -> app directly (no protection)
+#   http://127.0.0.1:8080  -> through the WAF
+#   https://127.0.0.1:8443 -> through the WAF over HTTPS (self-signed certificate)
+services:
+  app:
+    build: ./app
+    ports:
+      - "127.0.0.1:8081:5000"
+
+  waf:
+    image: owasp/modsecurity-crs:nginx-alpine
+    depends_on:
+      - app
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8443:8443"
+    environment:
+      BACKEND: http://app:5000
+      # Rules are enforced (not just logged). Change to DetectionOnly to watch without blocking.
+      MODSEC_RULE_ENGINE: "On"
+      # Paranoia level 1 = fewest false positives. Try 2, 3 or 4 later (see README).
+      PARANOIA: "1"
+      BLOCKING_PARANOIA: "1"
+      # Anomaly scoring: each matching rule adds points; 5 or more inbound points = block.
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+      # Write one JSON line per blocked request to the container log.
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG: /dev/stdout
+    volumes:
+      - ./waf/custom-rules.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-CUSTOM-LAB.conf:ro
